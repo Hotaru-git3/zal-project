@@ -119,9 +119,11 @@ const useNearViewport = () => {
     if (near || !node) return undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        // Also fire when a fast scroll jumped the sentinel above the
-        // viewport without it ever intersecting.
-        if (entries.some((entry) => entry.boundingClientRect.top < window.innerHeight)) {
+        // Fire within the rootMargin band below the viewport, and also
+        // when a fast scroll jumped the sentinel above it. The band must
+        // be in the condition: an entry already inside the expanded root
+        // on observe gets no second callback while scrolling through it.
+        if (entries.some((entry) => entry.boundingClientRect.top < window.innerHeight + 1500)) {
           setNear(true);
         }
       },
