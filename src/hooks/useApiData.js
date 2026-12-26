@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { animeFetch } from '../api/animeApi';
 
-export const useApiData = (endpoint, { priority = 0 } = {}) => {
+export const useApiData = (endpoint, { priority = 0, enabled = true } = {}) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,9 +33,9 @@ export const useApiData = (endpoint, { priority = 0 } = {}) => {
 
   useEffect(() => {
     setData(null);
-    load(false);
+    if (enabled) load(false);
     return () => controllerRef.current?.abort();
-  }, [load]);
+  }, [load, enabled]);
 
   const refetch = useCallback(() => load(true), [load]);
 

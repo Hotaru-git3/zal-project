@@ -3,7 +3,7 @@
 const PLACEHOLDER = 'https://placehold.co/225x318/f5f5f4/78716c?text=No+Image';
 
 const posterOf = (anime) =>
-  anime?.images?.webp?.large_image_url || anime?.images?.jpg?.large_image_url || PLACEHOLDER;
+  anime?.images?.webp?.image_url || anime?.images?.jpg?.image_url || PLACEHOLDER;
 
 const onImgError = (e) => {
   e.target.onerror = null;

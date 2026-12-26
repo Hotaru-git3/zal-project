@@ -72,7 +72,7 @@ const CharacterCard = ({ character }) => {
   return (
     <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3">
       <Img
-        src={character.character.images?.jpg?.image_url}
+        src={character.character.images?.webp?.image_url || character.character.images?.jpg?.image_url}
         className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
       />
       <div className="min-w-0 flex-1">
@@ -86,7 +86,7 @@ const CharacterCard = ({ character }) => {
             <p className="text-xs text-muted">Voice actor</p>
           </div>
           <Img
-            src={japaneseVA.person.images?.jpg?.image_url}
+            src={japaneseVA.person.images?.webp?.image_url || japaneseVA.person.images?.jpg?.image_url}
             className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
           />
         </>
@@ -98,7 +98,7 @@ const CharacterCard = ({ character }) => {
 const StaffCard = ({ staffMember }) => (
   <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3">
     <Img
-      src={staffMember.person.images?.jpg?.image_url}
+      src={staffMember.person.images?.webp?.image_url || staffMember.person.images?.jpg?.image_url}
       className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
     />
     <div className="min-w-0">
@@ -107,6 +107,31 @@ const StaffCard = ({ staffMember }) => (
     </div>
   </div>
 );
+
+// Heavy sections (cast can be megabytes) only fetch once the reader
+// scrolls near them, instead of on page load.
+const useNearViewport = () => {
+  // Callback ref: the section only mounts after the main data loads,
+  // so the observer must attach when the node appears, not on mount.
+  const [node, setNode] = useState(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (near || !node) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        // Also fire when a fast scroll jumped the sentinel above the
+        // viewport without it ever intersecting.
+        if (entries.some((entry) => entry.boundingClientRect.top < window.innerHeight)) {
+          setNear(true);
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node, near]);
+  return [setNode, near];
+};
 
 const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -133,46 +158,50 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
     refetch: retryMain,
   } = useApiData(`/anime/${animeId}/full`, { priority: 1 });
 
+  const [castRef, castNear] = useNearViewport();
+  const [sideRef, sideNear] = useNearViewport();
+  const [reviewsRef, reviewsNear] = useNearViewport();
+
   const {
     data: characters,
     loading: charactersLoading,
     error: charactersError,
     refetch: retryCharacters,
-  } = useApiData(`/anime/${animeId}/characters`);
+  } = useApiData(`/anime/${animeId}/characters`, { enabled: castNear });
 
   const {
     data: staff,
     loading: staffLoading,
     error: staffError,
     refetch: retryStaff,
-  } = useApiData(`/anime/${animeId}/staff`);
+  } = useApiData(`/anime/${animeId}/staff`, { enabled: castNear });
 
   const {
     data: statistics,
     loading: statisticsLoading,
     error: statisticsError,
     refetch: retryStatistics,
-  } = useApiData(`/anime/${animeId}/statistics`, { priority: -1 });
+  } = useApiData(`/anime/${animeId}/statistics`, { priority: -1, enabled: sideNear });
 
   const {
     data: reviews,
     loading: reviewsLoading,
     error: reviewsError,
     refetch: retryReviews,
-  } = useApiData(`/anime/${animeId}/reviews`, { priority: -1 });
+  } = useApiData(`/anime/${animeId}/reviews`, { priority: -1, enabled: reviewsNear });
 
   const {
     data: pictures,
     loading: picturesLoading,
     error: picturesError,
     refetch: retryPictures,
-  } = useApiData(`/anime/${animeId}/pictures`, { priority: -1 });
+  } = useApiData(`/anime/${animeId}/pictures`, { priority: -1, enabled: reviewsNear });
 
   useEffect(() => {
     if (animeData?.title) document.title = `${animeData.title} - ZidaneAnimeList`;
   }, [animeData?.title]);
 
-  const mainImage = animeData?.images?.jpg?.large_image_url;
+  const mainImage = animeData?.images?.webp?.large_image_url || animeData?.images?.jpg?.large_image_url;
   const trailerUrl = animeData?.trailer?.embed_url;
   const chips = animeData
     ? [...(animeData.genres || []), ...(animeData.themes || []), ...(animeData.demographics || [])]
@@ -359,7 +388,7 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
                           const card = (
                             <>
                               <Img
-                                src={entry.images?.jpg?.image_url}
+                                src={entry.images?.webp?.image_url || entry.images?.jpg?.image_url}
                                 className="h-14 w-10 shrink-0 rounded-md border border-line object-cover"
                               />
                               <span className="min-w-0 text-left">
@@ -436,7 +465,9 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
             )}
 
             <section>
-              <SectionTitle>Cast</SectionTitle>
+              <div ref={castRef}>
+                <SectionTitle>Cast</SectionTitle>
+              </div>
               {charactersLoading ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-hidden="true">
                   {Array.from({ length: 6 }).map((_, i) => (
@@ -509,6 +540,7 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
               </dl>
             </Panel>
 
+            <div ref={sideRef}>
             <Panel title="Statistics" loading={statisticsLoading} error={statisticsError} onRetry={retryStatistics}>
               {statistics && (
                 <dl>
@@ -521,12 +553,15 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
               )}
             </Panel>
 
+            </div>
+
             {animeData.moreinfo && (
               <Panel title="More Info">
                 <p className="text-sm leading-relaxed text-ink/90">{animeData.moreinfo}</p>
               </Panel>
             )}
 
+            <div ref={reviewsRef}>
             <Panel title="Reviews" loading={reviewsLoading} error={reviewsError} onRetry={retryReviews}>
               {reviews?.length > 0 ? (
                 <div>
@@ -555,7 +590,7 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
                     {pictures.slice(0, 6).map((pic, index) => (
                       <Img
                         key={index}
-                        src={pic.jpg?.image_url}
+                        src={pic.webp?.image_url || pic.jpg?.image_url}
                         alt={`${animeData.title} gallery ${index + 1}`}
                         className="aspect-[2/3] w-full rounded-md border border-line object-cover"
                       />
@@ -569,6 +604,7 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
                 <p className="text-sm text-muted">No pictures available.</p>
               )}
             </Panel>
+            </div>
           </aside>
         </div>
       </main>
