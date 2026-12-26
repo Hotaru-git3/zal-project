@@ -125,7 +125,7 @@ const useNearViewport = () => {
           setNear(true);
         }
       },
-      { rootMargin: '600px 0px' },
+      { rootMargin: '1500px 0px' },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -167,7 +167,7 @@ const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
     loading: charactersLoading,
     error: charactersError,
     refetch: retryCharacters,
-  } = useApiData(`/anime/${animeId}/characters`, { enabled: castNear });
+  } = useApiData(`/anime/${animeId}/characters`, { priority: 1, enabled: castNear });
 
   const {
     data: staff,
