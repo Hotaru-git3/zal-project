@@ -35,6 +35,8 @@ const Animecard = ({ anime, onCardClick }) => {
       `}
     >
       <img
+        loading="lazy"
+        decoding="async"
         src={imageUrl}
         alt={anime.title}
         className="w-full h-64 sm:h-72 object-cover object-center"

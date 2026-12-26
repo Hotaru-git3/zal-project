@@ -1,7 +1,7 @@
 // src/Homepage.jsx
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { queuedFetch } from '../api/jikanQueue';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { animeFetch } from '../api/animeApi';
 import { useApiData } from '../hooks/useApiData';
 import Animecard from '../components/Animecard'; // <-- Impor komponen kartu
 
@@ -84,21 +84,21 @@ const HomePage = ({ onCardClick }) => {
     loading: popularLoading, 
     error: popularError,
     refetch: retryPopular
-  } = useApiData('/top/anime');
+  } = useApiData('/top/anime?limit=20');
   
   const { 
     data: seasonAnimeData, 
     loading: seasonLoading, 
     error: seasonError,
     refetch: retrySeason
-  } = useApiData('/seasons/now');
+  } = useApiData('/seasons/now?limit=20');
   
   const { 
     data: upcomingAnimeData, 
     loading: upcomingLoading, 
     error: upcomingError,
     refetch: retryUpcoming
-  } = useApiData('/seasons/upcoming');
+  } = useApiData('/seasons/upcoming?limit=20');
 
   const popularAnime = popularAnimeData || [];
   const seasonAnime = seasonAnimeData || [];
@@ -110,6 +110,7 @@ const HomePage = ({ onCardClick }) => {
 
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(null);
+  const searchAbortRef = useRef(null);
 
   // ... (Logika handleSearch, useEffect, dll. TETAP SAMA) ...
   const handleSearch = useCallback(async (query) => {
@@ -118,24 +119,28 @@ const HomePage = ({ onCardClick }) => {
       setSearchError(null);
       return;
     }
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setSearchLoading(true);
     setSearchError(null);
     try {
       const encodedQuery = encodeURIComponent(query.trim());
       const url = `/anime?q=${encodedQuery}&limit=20&order_by=popularity&sort=asc`;
-      const data = await queuedFetch(url);
+      const data = await animeFetch(url, { signal: controller.signal, priority: 1 });
       if (!data || !Array.isArray(data)) {
         throw new Error('Invalid search response format');
       }
       setSearchResults(data);
     } catch (error) {
+      if (error.name === 'AbortError') return;
       let errorType = 'search';
       if (error.message.includes('timeout')) errorType = 'timeout';
       if (error.message.includes('Network error')) errorType = 'network';
       setSearchError({ message: error.message, type: errorType });
       setSearchResults([]);
     } finally {
-      setSearchLoading(false);
+      if (!controller.signal.aborted) setSearchLoading(false);
     }
   }, []);
 
@@ -169,15 +174,16 @@ const HomePage = ({ onCardClick }) => {
         21, 1535, 22319, 20, 40748, 31240, 30831, 40052, 34572, 39551,
         24833, 37999, 33255, 23755, 28171, 19815, 14719, 36035, 49596, 11757
       ];
-      const animePromises = selectedIds.map(id => queuedFetch(`/anime/${id}`));
-      const results = await Promise.allSettled(animePromises);
-      const validAnime = results
-        .filter(result => result.status === 'fulfilled' && result.value !== null)
-        .map(result => result.value);
-      if (validAnime.length === 0) {
+      const slots = new Array(selectedIds.length).fill(null);
+      const results = await Promise.allSettled(selectedIds.map((id, index) =>
+        animeFetch(`/anime/${id}`, { priority: -1 }).then((anime) => {
+          slots[index] = anime;
+          setRecommendedAnime(slots.filter(Boolean));
+        })
+      ));
+      if (results.every(result => result.status === 'rejected')) {
         throw new Error('No recommended anime could be loaded');
       }
-      setRecommendedAnime(validAnime);
     } catch (error) {
       setRecommendedError({ message: error.message, type: 'fetch' });
       setRecommendedAnime([]);
@@ -326,12 +332,12 @@ const HomePage = ({ onCardClick }) => {
                 <span className="ml-3 text-sm text-gray-500">Loading...</span>
               )}
             </h2>
-            {recommendedLoading ? (
+            {recommendedLoading && recommendedAnime.length === 0 ? (
               <div className="flex items-center justify-center p-8">
                 <div className="w-6 h-6 border-2 border-gray-400 border-t-gray-900 rounded-full animate-spin"></div>
                 <span className="ml-2 text-gray-600">Loading recommended anime...</span>
               </div>
-            ) : recommendedError ? (
+            ) : recommendedError && recommendedAnime.length === 0 ? (
               <ErrorDisplay section="recommended" error={recommendedError} onRetry={retrySection} />
             ) : recommendedAnime.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">

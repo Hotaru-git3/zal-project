@@ -1,6 +1,6 @@
 // src/AnimeDetail.jsx
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApiData } from '../hooks/useApiData';
 
 // Placeholder versi light-mode
@@ -91,7 +91,7 @@ const OptimizedImage = ({ src, alt, className, placeholder = PLACEHOLDER_IMAGE, 
   );
 };
 
-const VideoPlayer = ({ video, index, type = 'promo' }) => {
+const VideoPlayer = ({ video }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const videoUrl = video.trailer?.embed_url || video.url;
   const thumbnailUrl = video.trailer?.images?.maximum_image_url || video.images?.jpg?.large_image_url;
@@ -142,17 +142,17 @@ const EpisodesPreview = ({ animeId, animeImage }) => {
     loading: episodesLoading, 
     error: episodesError, 
     refetch: retryEpisodes
-  } = useApiData(`/anime/${animeId}/episodes`, [animeId]);
+  } = useApiData(`/anime/${animeId}/episodes`, { priority: -1 });
   
   const { 
     data: videosData, 
     loading: videosLoading, 
     error: videosError,
     refetch: retryVideos
-  } = useApiData(`/anime/${animeId}/videos`, [animeId]);
+  } = useApiData(`/anime/${animeId}/videos`, { priority: -1 });
 
   const episodes = episodesData || [];
-  const videos = videosData || { promo: [], episodes: [], music_videos: [] };
+  const videos = useMemo(() => videosData || { promo: [], episodes: [], music_videos: [] }, [videosData]);
   const isLoading = episodesLoading || videosLoading;
   const hasError = episodesError || videosError;
 
@@ -224,7 +224,7 @@ const EpisodesPreview = ({ animeId, animeImage }) => {
             <h5 className="text-lg font-semibold text-red-500 mb-4">{title}</h5>
             <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
               {sectionVideos.map((video, index) => (
-                <VideoPlayer key={`${type}-${index}`} video={video} index={index} type={type} />
+                <VideoPlayer key={`${type}-${index}`} video={video} />
               ))}
             </div>
           </div>
@@ -317,19 +317,6 @@ const StaffCard = ({ staffMember }) => (
   </div>
 );
 
-const PersonVoiceCard = ({ voice }) => (
-  <div className="bg-white p-4 rounded-lg text-center shadow-md hover:shadow-lg transition-shadow border border-gray-100">
-    <div className="flex-shrink-0 mb-3">
-      <OptimizedImage src={voice.person.images?.jpg?.image_url} alt={voice.person.name} className="w-20 h-20 rounded-full object-cover border-2 border-gray-200 mx-auto" />
-    </div>
-    <div>
-      <h5 className="font-semibold text-gray-900 text-sm mb-1">{voice.person.name}</h5>
-      <p className="text-gray-500 text-xs">{voice.language}</p>
-      <p className="text-gray-400 text-xs">{voice.role}</p>
-    </div>
-  </div>
-);
-
 const SidebarInfoSection = ({ title, children, loading, error, onRetry }) => (
   <div className="bg-white p-6 rounded-lg shadow-lg mt-6 space-y-4">
     <SidebarTitle>{title}</SidebarTitle>
@@ -375,63 +362,57 @@ const AnimeDetailPage = ({ animeId, onBackClick }) => {
     loading, 
     error, 
     refetch: retryMain, 
-  } = useApiData(`/anime/${animeId}/full`, [animeId]);
+  } = useApiData(`/anime/${animeId}/full`, { priority: 1 });
   
   const { 
     data: characters, 
     loading: charactersLoading, 
     error: charactersError, 
     refetch: retryCharacters,
-  } = useApiData(`/anime/${animeId}/characters`, [animeId]);
+  } = useApiData(`/anime/${animeId}/characters`);
   
   const { 
     data: staff, 
     loading: staffLoading, 
     error: staffError, 
     refetch: retryStaff,
-  } = useApiData(`/anime/${animeId}/staff`, [animeId]);
+  } = useApiData(`/anime/${animeId}/staff`);
   
   const { 
     data: statistics, 
     loading: statisticsLoading, 
     error: statisticsError, 
     refetch: retryStatistics,
-  } = useApiData(`/anime/${animeId}/statistics`, [animeId]);
+  } = useApiData(`/anime/${animeId}/statistics`, { priority: -1 });
   
   const { 
     data: moreInfo, 
     loading: moreInfoLoading, 
     error: moreInfoError, 
     refetch: retryMoreInfo,
-  } = useApiData(`/anime/${animeId}/moreinfo`, [animeId]);
+  } = useApiData(`/anime/${animeId}/moreinfo`, { priority: -1 });
   
   const { 
     data: reviews, 
     loading: reviewsLoading, 
     error: reviewsError, 
     refetch: retryReviews,
-  } = useApiData(`/anime/${animeId}/reviews`, [animeId]);
+  } = useApiData(`/anime/${animeId}/reviews`, { priority: -1 });
   
   const { 
     data: streaming, 
     loading: streamingLoading, 
     error: streamingError, 
     refetch: retryStreaming,
-  } = useApiData(`/anime/${animeId}/streaming`, [animeId]);
+  } = useApiData(`/anime/${animeId}/streaming`, { priority: -1 });
   
   const { 
     data: pictures, 
     loading: picturesLoading, 
     error: picturesError, 
     refetch: retryPictures,
-  } = useApiData(`/anime/${animeId}/pictures`, [animeId]);
+  } = useApiData(`/anime/${animeId}/pictures`, { priority: -1 });
   
-  const { 
-    data: personVoices, 
-    loading: personVoicesLoading, 
-    error: personVoicesError, 
-    refetch: retryPersonVoices,
-  } = useApiData(`/anime/${animeId}/voices`, [animeId]);
 
   // Derived state (FIXED BUG)
   const mainImage = useMemo(() => animeData?.images?.jpg?.large_image_url, [animeData]);
@@ -581,22 +562,6 @@ const AnimeDetailPage = ({ animeId, onBackClick }) => {
             <EpisodesPreview animeId={animeId} animeImage={mainImage} />
           </div>
 
-          {personVoices?.length > 0 && (
-            <div className="lg:w-1/4 lg:order-3 order-3 flex-shrink-0">
-              <SectionTitle>Voice Actors</SectionTitle>
-              {personVoicesLoading ? (
-                <LoadingSpinner text="Loading voice actors..." />
-              ) : personVoicesError ? (
-                <ErrorMessage message={`Failed to load voice actor data: ${personVoicesError.message}`} onRetry={retryPersonVoices} error={personVoicesError} />
-              ) : (
-                <div className="grid grid-cols-2 gap-4">
-                  {personVoices.slice(0, 8).map((voice) => (
-                    <PersonVoiceCard key={voice.person.mal_id} voice={voice} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Sidebar */}
           <div className="lg:w-1/3 lg:order-1 order-2 flex-shrink-0">

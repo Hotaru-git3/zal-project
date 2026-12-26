@@ -1,56 +1,43 @@
-// src/hooks/useApiData.js
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { animeFetch } from '../api/animeApi';
 
-import { useState, useEffect, useCallback } from 'react';
-import { queuedFetch } from '../api/jikanQueue'; // Sesuaikan path jika perlu
-
-/**
- * Hook kustom untuk mengambil data dari Jikan API menggunakan antrean.
- * @param {string} endpoint - Endpoint API (e.g., '/anime/1')
- * @param {Array} dependencies - Dependensi untuk useEffect (e.g., [animeId])
- */
-export const useApiData = (endpoint, dependencies = []) => {
+export const useApiData = (endpoint, { priority = 0 } = {}) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const controllerRef = useRef(null);
 
-  const fetchData = useCallback(async () => {
+  const load = useCallback(async (force) => {
     if (!endpoint) return;
-    
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      
-      const result = await queuedFetch(endpoint);
-      
+      const result = await animeFetch(endpoint, { signal: controller.signal, priority, force });
+      if (controller.signal.aborted) return;
       setData(result);
     } catch (err) {
-      let errorMessage = 'An unexpected error occurred';
-      let errorType = 'unknown';
-      
-      if (err.message.includes('timeout')) {
-        errorType = 'timeout';
-      } else if (err.message.includes('Network error')) {
-        errorType = 'network';
-      } else {
-        errorMessage = err.message;
-      }
-      
-      setError({ message: errorMessage, type: errorType });
+      if (err.name === 'AbortError' || controller.signal.aborted) return;
+      let type = 'unknown';
+      if (err.message.includes('timeout')) type = 'timeout';
+      else if (err.message.includes('Network error')) type = 'network';
+      setError({ message: err.message, type });
       setData(null);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [endpoint]); // Hanya 'endpoint' yang jadi dependensi utama
+  }, [endpoint, priority]);
 
   useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchData, ...dependencies]); // 'dependencies' menampung animeId, dll.
+    setData(null);
+    load(false);
+    return () => controllerRef.current?.abort();
+  }, [load]);
 
-  return { 
-    data, 
-    loading, 
-    error, 
-    refetch: fetchData,
-  };
+  const refetch = useCallback(() => load(true), [load]);
+
+  return { data, loading, error, refetch };
 };
