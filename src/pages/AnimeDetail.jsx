@@ -1,671 +1,575 @@
-// src/AnimeDetail.jsx
+// src/pages/AnimeDetail.jsx
 
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useApiData } from '../hooks/useApiData';
 
-// Placeholder versi light-mode
-const PLACEHOLDER_IMAGE = 'https://placehold.co/64x64/E0E7FF/374151?text=No+Img';
-const PLACEHOLDER_GALLERY = 'https://placehold.co/200x150/E0E7FF/374151?text=Gallery';
+const PLACEHOLDER = 'https://placehold.co/225x318/f5f5f4/78716c?text=No+Image';
 
-// =========================================================================
-// Komponen-komponen - Diubah ke light mode
-// =========================================================================
+const Img = ({ src, alt = '', className }) => (
+  <img
+    loading="lazy"
+    decoding="async"
+    src={src || PLACEHOLDER}
+    alt={alt}
+    className={className}
+    onError={(e) => {
+      e.target.onerror = null;
+      e.target.src = PLACEHOLDER;
+    }}
+  />
+);
 
-const LoadingSpinner = ({ size = 'md', text = 'Loading...' }) => {
-  const sizeClasses = { sm: 'w-4 h-4', md: 'w-6 h-6', lg: 'w-8 h-8' };
-  return (
-    <div className="flex items-center justify-center p-4">
-      <div className={`${sizeClasses[size]} border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin`}></div>
-      {text && <span className="ml-2 text-gray-500 text-sm">{text}</span>}
-    </div>
-  );
-};
-
-const ErrorMessage = ({ message, onRetry, error = null }) => (
-  <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
-    <div className="flex items-center justify-center mb-2">
-      <svg className="w-5 h-5 text-red-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-      <p className="text-red-800 text-sm font-medium">
-        {error?.type === 'network' ? 'Connection Error' :
-         error?.type === 'timeout' ? 'Request Timeout' : 'Error'}
-      </p>
-    </div>
-    <p className="text-red-700 text-xs mb-3">{message || error?.message}</p>
+const ErrorMessage = ({ message, onRetry }) => (
+  <div className="rounded-lg border border-red-200 bg-accent-soft p-4 text-center">
+    <p className="text-sm font-medium text-accent-dark">{message}</p>
     {onRetry && navigator.onLine && (
-      <button onClick={onRetry} className="bg-red-100 hover:bg-red-200 text-red-700 hover:text-red-800 px-3 py-1 rounded text-xs transition-colors border border-red-300">
-        Retry
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-3 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        Try again
       </button>
     )}
-    {!navigator.onLine && <p className="text-xs text-gray-500 mt-2">No internet connection</p>}
   </div>
 );
 
-const NetworkStatus = ({ isOnline }) => {
-  if (isOnline) return null;
-  return (
-    <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 mb-4 mx-8">
-      <div className="flex items-center justify-center">
-        <svg className="w-5 h-5 text-orange-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 15.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
-        <p className="text-orange-800 text-sm">No internet connection</p>
-      </div>
-    </div>
-  );
-};
-
-const SectionTitle = ({ children, className = '' }) => (
-  <h4 className={`text-2xl font-bold border-b-2 border-gray-200 pb-2 mb-4 text-gray-900 ${className}`}>
+const SectionTitle = ({ children }) => (
+  <h3 className="mb-4 border-b border-line pb-2 text-lg font-extrabold tracking-tight text-ink">
     {children}
-  </h4>
+  </h3>
 );
 
-const SidebarTitle = ({ children }) => (
-  <h4 className="text-xl font-bold text-red-500">{children}</h4>
+const Panel = ({ title, children, loading, error, onRetry }) => (
+  <section className="rounded-lg border border-line bg-surface p-5">
+    <h3 className="mb-4 text-sm font-extrabold tracking-tight text-ink">{title}</h3>
+    {loading ? (
+      <div className="space-y-2" aria-hidden="true">
+        <div className="h-3 animate-pulse rounded bg-line" />
+        <div className="h-3 w-4/5 animate-pulse rounded bg-line" />
+        <div className="h-3 w-3/5 animate-pulse rounded bg-line" />
+      </div>
+    ) : error ? (
+      <ErrorMessage message={error.message} onRetry={onRetry} />
+    ) : (
+      children
+    )}
+  </section>
 );
 
-const OptimizedImage = ({ src, alt, className, placeholder = PLACEHOLDER_IMAGE, ...props }) => {
-  const [imageSrc, setImageSrc] = useState(placeholder);
-  const [isLoading, setIsLoading] = useState(true);
+const InfoRow = ({ label, children }) => (
+  <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
+    <dt className="shrink-0 text-muted">{label}</dt>
+    <dd className="text-right font-medium text-ink">{children}</dd>
+  </div>
+);
 
-  useEffect(() => {
-    let validSrc = src;
-    if (!src || src.includes('No+Img')) {
-        validSrc = placeholder;
-    }
-    
-    const img = new Image();
-    img.onload = () => { setImageSrc(validSrc); setIsLoading(false); };
-    img.onerror = () => { setImageSrc(placeholder); setIsLoading(false); };
-    img.src = validSrc;
-
-  }, [src, placeholder]);
-
+const CharacterCard = ({ character }) => {
+  const japaneseVA = useMemo(
+    () => character.voice_actors?.find((actor) => actor.language === 'Japanese'),
+    [character.voice_actors],
+  );
   return (
-    <div className="relative">
-      <img src={imageSrc} alt={alt} className={`${className} ${isLoading ? 'opacity-50' : 'opacity-100'} transition-opacity`} {...props} />
-      {isLoading && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin"></div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const VideoPlayer = ({ video }) => {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const videoUrl = video.trailer?.embed_url || video.url;
-  const thumbnailUrl = video.trailer?.images?.maximum_image_url || video.images?.jpg?.large_image_url;
-
-  return (
-    <div className="flex-shrink-0 w-80 bg-white rounded-lg overflow-hidden shadow-lg hover:shadow-xl transition-shadow">
-      <div className="relative aspect-video bg-gray-100">
-        {videoUrl && !isPlaying ? (
-          <div className="relative w-full h-full cursor-pointer" onClick={() => setIsPlaying(true)}>
-            {thumbnailUrl && <OptimizedImage src={thumbnailUrl} alt={video.title} className="w-full h-full object-cover" />}
-            <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-              <div className="bg-red-500 rounded-full p-4 hover:bg-red-600 transition-colors">
-                <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              </div>
-            </div>
-          </div>
-        ) : videoUrl && isPlaying ? (
-          <iframe
-            src={videoUrl}
-            title={video.title}
-            className="w-full h-full"
-            frameBorder="0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        ) : (
-          <div className="w-full h-full bg-gray-100 flex items-center justify-center">
-            <div className="text-center text-gray-500">
-              <svg className="w-12 h-12 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-              <p className="text-xs">Video Unavailable</p>
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="p-4">
-        <h4 className="font-semibold text-gray-900 text-sm line-clamp-2 mb-1">{video.title}</h4>
-        {video.episode && <p className="text-gray-500 text-xs">{video.episode}</p>}
-        {videoUrl && <a href={videoUrl} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-blue-500 hover:text-blue-600 text-xs underline">Watch External →</a>}
-      </div>
-    </div>
-  );
-};
-
-
-const EpisodesPreview = ({ animeId, animeImage }) => {
-  const { 
-    data: episodesData, 
-    loading: episodesLoading, 
-    error: episodesError, 
-    refetch: retryEpisodes
-  } = useApiData(`/anime/${animeId}/episodes`, { priority: -1 });
-  
-  const { 
-    data: videosData, 
-    loading: videosLoading, 
-    error: videosError,
-    refetch: retryVideos
-  } = useApiData(`/anime/${animeId}/videos`, { priority: -1 });
-
-  const episodes = episodesData || [];
-  const videos = useMemo(() => videosData || { promo: [], episodes: [], music_videos: [] }, [videosData]);
-  const isLoading = episodesLoading || videosLoading;
-  const hasError = episodesError || videosError;
-
-  const videoSections = useMemo(() => [
-    { title: 'Promotional Videos', videos: videos.promo, type: 'promo' },
-    { title: 'Episode Previews', videos: videos.episodes, type: 'episode' },
-    { title: 'Music Videos', videos: videos.music_videos, type: 'music' }
-  ], [videos]);
-
-  const renderEpisodeCard = (episode) => (
-    <div key={episode.mal_id} className="flex-shrink-0 w-80 bg-white rounded-lg overflow-hidden shadow-lg hover:shadow-xl transition-shadow">
-      <div className="relative aspect-video bg-gray-100">
-        <div className="relative w-full h-full overflow-hidden">
-          <OptimizedImage
-            src={animeImage}
-            alt={`Episode ${episode.mal_id} Preview`}
-            className="w-full h-full object-cover filter brightness-50"
-            placeholder="https://placehold.co/320x180/E0E7FF/374151?text=Episode+Preview"
-          />
-          <div className="absolute inset-0 bg-black bg-opacity-40 flex items-center justify-center">
-            <div className="text-center text-white">
-              <div className="bg-red-500 rounded-full p-3 mb-2 mx-auto w-fit">
-                <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              </div>
-              <p className="text-sm font-semibold">Episode {episode.mal_id}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="p-4">
-        <div className="flex justify-between items-start mb-2">
-          <span className="bg-red-500 text-white text-xs px-2 py-1 rounded">Ep {episode.mal_id}</span>
-          {episode.aired && <span className="text-gray-500 text-xs">{new Date(episode.aired).toLocaleDateString()}</span>}
-        </div>
-        <h4 className="font-semibold text-gray-900 text-sm line-clamp-2 mb-2">{episode.title || `Episode ${episode.mal_id}`}</h4>
-        {episode.synopsis && <p className="text-gray-700 text-xs line-clamp-3">{episode.synopsis}</p>}
-      </div>
-    </div>
-  );
-
-  if (isLoading) {
-    return (
-      <div className="mt-8">
-        <SectionTitle>Episodes & Videos</SectionTitle>
-        <LoadingSpinner size="lg" text="Loading episodes and videos..." />
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-8">
-      <SectionTitle>Episodes & Videos</SectionTitle>
-      
-      {episodesError && (
-        <div className="mb-6">
-          <ErrorMessage message={`Episodes: ${episodesError.message}`} onRetry={retryEpisodes} error={episodesError} />
-        </div>
-      )}
-      {videosError && !episodesError && (
-        <div className="mb-6">
-          <ErrorMessage message={`Videos: ${videosError.message}`} onRetry={retryVideos} error={videosError} />
-        </div>
-      )}
-
-      {/* Scrollbar: Tema Putih */}
-      {!videosError && videoSections.map(({ title, videos: sectionVideos, type }) => 
-        sectionVideos?.length > 0 && (
-          <div key={type} className="mb-8">
-            <h5 className="text-lg font-semibold text-red-500 mb-4">{title}</h5>
-            <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-              {sectionVideos.map((video, index) => (
-                <VideoPlayer key={`${type}-${index}`} video={video} />
-              ))}
-            </div>
-          </div>
-        )
-      )}
-      {!episodesError && episodes.length > 0 && (
-        <div>
-          <h5 className="text-lg font-semibold text-red-500 mb-4">Episodes</h5>
-          <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-            {episodes.map(renderEpisodeCard)}
-          </div>
-        </div>
-      )}
-      {!hasError && !isLoading && videoSections.every(section => !section.videos?.length) && !episodes.length && (
-        <div className="text-center py-12 text-gray-500">
-          <svg className="w-16 h-16 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-          <p className="text-lg mb-2">No episodes or videos available</p>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const CharacterCard = ({ character, isMobile }) => {
-  const japaneseVA = useMemo(() => 
-    character.voice_actors?.find(actor => actor.language === 'Japanese'),
-    [character.voice_actors]
-  );
-  
-  if (isMobile) {
-    return (
-      <div className="bg-white p-4 rounded-lg shadow-md hover:shadow-lg transition-shadow text-center border border-gray-100">
-        <div className="flex-shrink-0 mb-3">
-          <OptimizedImage src={character.character.images?.jpg?.image_url} alt={character.character.name} className="w-20 h-20 rounded-full object-cover border-2 border-gray-200 mx-auto" />
-        </div>
-        <div className="mb-3">
-          <h5 className="font-semibold text-gray-900 text-sm mb-1">{character.character.name}</h5>
-          <p className="text-gray-500 text-xs capitalize">{character.role}</p>
-        </div>
-        {japaneseVA && (
-          <>
-            <div className="flex-shrink-0 mb-2">
-              <OptimizedImage src={japaneseVA.person.images?.jpg?.image_url} alt={japaneseVA.person.name} className="w-16 h-16 rounded-full object-cover border-2 border-gray-200 mx-auto" />
-            </div>
-            <div>
-              <h6 className="font-medium text-gray-800 text-xs mb-1">{japaneseVA.person.name}</h6>
-              <p className="text-gray-500 text-xs">Voice Actor</p>
-            </div>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex items-center justify-between bg-white p-4 rounded-lg shadow-md hover:shadow-lg transition-shadow border border-gray-100">
-      <div className="flex items-center space-x-4 flex-1">
-        <div className="flex-shrink-0">
-          <OptimizedImage src={character.character.images?.jpg?.image_url} alt={character.character.name} className="w-16 h-16 rounded-full object-cover border-2 border-gray-200" />
-        </div>
-        <div className="flex-1">
-          <h5 className="font-semibold text-gray-900 text-lg">{character.character.name}</h5>
-          <p className="text-gray-600 capitalize">{character.role}</p>
-        </div>
+    <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3">
+      <Img
+        src={character.character.images?.jpg?.image_url}
+        className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-ink">{character.character.name}</p>
+        <p className="text-xs capitalize text-muted">{character.role}</p>
       </div>
       {japaneseVA && (
-        <div className="flex items-center space-x-4 flex-1 justify-end">
-          <div className="text-right">
-            <h5 className="font-semibold text-gray-900 text-lg">{japaneseVA.person.name}</h5>
-            <p className="text-gray-600">Voice Actor</p>
+        <>
+          <div className="min-w-0 flex-1 text-right">
+            <p className="truncate text-sm font-medium text-ink">{japaneseVA.person.name}</p>
+            <p className="text-xs text-muted">Voice actor</p>
           </div>
-          <div className="flex-shrink-0">
-            <OptimizedImage src={japaneseVA.person.images?.jpg?.image_url} alt={japaneseVA.person.name} className="w-16 h-16 rounded-full object-cover border-2 border-gray-200" />
-          </div>
-        </div>
+          <Img
+            src={japaneseVA.person.images?.jpg?.image_url}
+            className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
+          />
+        </>
       )}
     </div>
   );
 };
 
 const StaffCard = ({ staffMember }) => (
-  <div className="flex items-center bg-white p-4 rounded-lg shadow-md hover:shadow-lg transition-shadow border border-gray-100">
-    <div className="flex-shrink-0">
-      <OptimizedImage src={staffMember.person.images?.jpg?.image_url} alt={staffMember.person.name} className="w-16 h-16 rounded-full object-cover border-2 border-gray-200" />
-    </div>
-    <div className="ml-4 flex-1">
-      <h5 className="font-semibold text-gray-900 text-lg">{staffMember.person.name}</h5>
-      <p className="text-gray-600">{staffMember.positions.join(', ')}</p>
+  <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-3">
+    <Img
+      src={staffMember.person.images?.jpg?.image_url}
+      className="h-14 w-11 shrink-0 rounded-md border border-line object-cover"
+    />
+    <div className="min-w-0">
+      <p className="truncate text-sm font-semibold text-ink">{staffMember.person.name}</p>
+      <p className="truncate text-xs text-muted">{staffMember.positions.join(', ')}</p>
     </div>
   </div>
 );
 
-const SidebarInfoSection = ({ title, children, loading, error, onRetry }) => (
-  <div className="bg-white p-6 rounded-lg shadow-lg mt-6 space-y-4">
-    <SidebarTitle>{title}</SidebarTitle>
-    {loading ? (
-      <LoadingSpinner size="sm" />
-    ) : error ? (
-      <ErrorMessage 
-        message={error.message} 
-        onRetry={onRetry} 
-        error={error}
-      />
-    ) : (
-      children
-    )}
-  </div>
-);
-
-// =========================================
-// Main AnimeDetailPage Component
-// =========================================
-const AnimeDetailPage = ({ animeId, onBackClick }) => {
+const AnimeDetailPage = ({ animeId, onBackClick, onSelectAnime }) => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [animeId]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-    const checkIsMobile = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('resize', checkIsMobile);
-    checkIsMobile();
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('resize', checkIsMobile);
     };
   }, []);
 
-  // API calls
-  const { 
-    data: animeData, 
-    loading, 
-    error, 
-    refetch: retryMain, 
+  const {
+    data: animeData,
+    loading,
+    error,
+    refetch: retryMain,
   } = useApiData(`/anime/${animeId}/full`, { priority: 1 });
-  
-  const { 
-    data: characters, 
-    loading: charactersLoading, 
-    error: charactersError, 
+
+  const {
+    data: characters,
+    loading: charactersLoading,
+    error: charactersError,
     refetch: retryCharacters,
   } = useApiData(`/anime/${animeId}/characters`);
-  
-  const { 
-    data: staff, 
-    loading: staffLoading, 
-    error: staffError, 
+
+  const {
+    data: staff,
+    loading: staffLoading,
+    error: staffError,
     refetch: retryStaff,
   } = useApiData(`/anime/${animeId}/staff`);
-  
-  const { 
-    data: statistics, 
-    loading: statisticsLoading, 
-    error: statisticsError, 
+
+  const {
+    data: statistics,
+    loading: statisticsLoading,
+    error: statisticsError,
     refetch: retryStatistics,
   } = useApiData(`/anime/${animeId}/statistics`, { priority: -1 });
-  
-  const { 
-    data: moreInfo, 
-    loading: moreInfoLoading, 
-    error: moreInfoError, 
-    refetch: retryMoreInfo,
-  } = useApiData(`/anime/${animeId}/moreinfo`, { priority: -1 });
-  
-  const { 
-    data: reviews, 
-    loading: reviewsLoading, 
-    error: reviewsError, 
+
+  const {
+    data: reviews,
+    loading: reviewsLoading,
+    error: reviewsError,
     refetch: retryReviews,
   } = useApiData(`/anime/${animeId}/reviews`, { priority: -1 });
-  
-  const { 
-    data: streaming, 
-    loading: streamingLoading, 
-    error: streamingError, 
-    refetch: retryStreaming,
-  } = useApiData(`/anime/${animeId}/streaming`, { priority: -1 });
-  
-  const { 
-    data: pictures, 
-    loading: picturesLoading, 
-    error: picturesError, 
+
+  const {
+    data: pictures,
+    loading: picturesLoading,
+    error: picturesError,
     refetch: retryPictures,
   } = useApiData(`/anime/${animeId}/pictures`, { priority: -1 });
-  
 
-  // Derived state (FIXED BUG)
-  const mainImage = useMemo(() => animeData?.images?.jpg?.large_image_url, [animeData]);
-  const trailerUrl = useMemo(() => animeData?.trailer?.embed_url, [animeData]);
+  useEffect(() => {
+    if (animeData?.title) document.title = `${animeData.title} - ZidaneAnimeList`;
+  }, [animeData?.title]);
 
-  // Loading state
+  const mainImage = animeData?.images?.jpg?.large_image_url;
+  const trailerUrl = animeData?.trailer?.embed_url;
+  const chips = animeData
+    ? [...(animeData.genres || []), ...(animeData.themes || []), ...(animeData.demographics || [])]
+    : [];
+
+  const header = (
+    <header className="sticky top-0 z-50 border-b border-line bg-paper/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+        <button
+          type="button"
+          onClick={onBackClick}
+          className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-ink transition-colors hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+          </svg>
+          Back
+        </button>
+        <p className="text-lg font-extrabold tracking-tight">
+          Zidane<span className="text-accent">Anime</span>List
+        </p>
+      </div>
+      {!isOnline && (
+        <div className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-900" role="status">
+          No internet connection.
+        </div>
+      )}
+    </header>
+  );
+
   if (loading) {
     return (
-      <div className="bg-white text-gray-900 min-h-screen flex flex-col items-center justify-center p-8">
-        <div className="text-center max-w-md">
-          <LoadingSpinner size="lg" />
-          <h2 className="text-2xl font-bold text-red-500 mb-2 mt-6">Loading Anime Details</h2>
-          <p className="text-gray-600 mb-4">Fetching data from MyAnimeList...</p>
-        </div>
+      <div className="min-h-screen bg-paper font-sans text-ink">
+        {header}
+        <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6" aria-busy="true">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-[220px_1fr]">
+            <div className="aspect-[2/3] w-full animate-pulse rounded-lg bg-line" />
+            <div>
+              <div className="h-9 w-2/3 animate-pulse rounded bg-line" />
+              <div className="mt-3 h-4 w-1/3 animate-pulse rounded bg-line" />
+              <div className="mt-6 h-4 w-full animate-pulse rounded bg-line" />
+              <div className="mt-2 h-4 w-5/6 animate-pulse rounded bg-line" />
+              <div className="mt-2 h-4 w-4/6 animate-pulse rounded bg-line" />
+            </div>
+          </div>
+          <p className="mt-8 text-sm text-muted">Sabar, lagi loading...</p>
+        </main>
       </div>
     );
   }
 
-  // Error state
   if (error || !animeData) {
     return (
-      <div className="bg-gray-50 text-gray-900 min-h-screen flex flex-col items-center justify-center p-8">
-        <div className="max-w-md w-full">
-          <NetworkStatus isOnline={isOnline} />
-          <div className="text-center bg-white shadow-xl rounded-lg p-8">
-            <svg className="w-20 h-20 mx-auto mb-6 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            <h2 className="text-2xl font-bold text-red-600 mb-4">Failed to Load Anime</h2>
-            <div className="mb-6">
-              <ErrorMessage message={error?.message || 'Anime data not found'} onRetry={isOnline ? retryMain : null} error={error} />
-            </div>
-            {!isOnline && <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-6"><p className="text-orange-800 text-sm">Please check your internet connection and try again.</p></div>}
-            <div className="space-y-3">
-              <button onClick={onBackClick} className="w-full bg-red-500 text-white px-6 py-3 rounded-lg font-semibold hover:bg-red-600 transition-colors">Back to Search</button>
-              {isOnline && <button onClick={() => window.location.reload()} className="w-full bg-gray-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-gray-700 transition-colors">Refresh Page</button>}
-            </div>
+      <div className="min-h-screen bg-paper font-sans text-ink">
+        {header}
+        <main className="mx-auto max-w-md px-4 py-16 text-center">
+          <h2 className="text-2xl font-extrabold tracking-tight">Failed to load anime</h2>
+          <div className="mt-4">
+            <ErrorMessage message={error?.message || 'Anime data not found'} onRetry={isOnline ? retryMain : null} />
           </div>
-        </div>
+          <button
+            type="button"
+            onClick={onBackClick}
+            className="mt-6 w-full rounded-lg bg-accent px-6 py-3 font-semibold text-white transition-colors hover:bg-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Back to list
+          </button>
+        </main>
       </div>
     );
   }
 
   return (
-    // BG Utama: Putih Keabuan
-    <div className="bg-gray-50 text-gray-900 min-h-screen font-sans">
-      {/* Header: Putih + Bayangan */}
-      <header className="py-4 px-6 flex items-center justify-between bg-white shadow-md sticky top-0 z-50 flex-wrap">
-        <button onClick={onBackClick} className="bg-red-500 text-white px-3 py-1 rounded-lg font-semibold hover:bg-red-600 transition-colors flex items-center text-sm">
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" /></svg>
-          Back
-        </button>
-        <h1 className="text-2xl font-extrabold text-red-500 tracking-wide">ZidaneAnimeList</h1>
-        {!isOnline && (
-          <div className="ml-auto flex items-center text-orange-600">
-            <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 15.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
-            <span className="text-sm">Offline</span>
+    <div className="min-h-screen bg-paper font-sans text-ink">
+      {header}
+
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+        {/* Hero */}
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-[220px_1fr] sm:gap-8">
+          <Img
+            src={mainImage}
+            alt={animeData.title}
+            className="aspect-[2/3] w-full rounded-lg border border-line object-cover"
+          />
+          <div className="min-w-0">
+            <h2 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
+              {animeData.title}
+            </h2>
+            {animeData.title_english && animeData.title_english !== animeData.title && (
+              <p className="mt-1 text-lg text-muted">{animeData.title_english}</p>
+            )}
+            {animeData.title_japanese && (
+              <p className="mt-0.5 text-sm text-faint">{animeData.title_japanese}</p>
+            )}
+            <p className="mt-4 text-sm text-muted">
+              {[
+                animeData.type,
+                animeData.year,
+                animeData.status,
+                animeData.studios?.[0]?.name,
+                animeData.episodes ? `${animeData.episodes} episodes` : null,
+              ].filter(Boolean).join(' · ')}
+            </p>
+            {chips.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {chips.map((genre) => (
+                  <span
+                    key={`${genre.mal_id}-${genre.name}`}
+                    className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-ink"
+                  >
+                    {genre.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4 border-t border-line pt-5">
+              <div>
+                <dt className="text-xs font-semibold text-muted">Score</dt>
+                <dd className="mt-0.5 text-2xl font-extrabold tabular-nums text-gold">
+                  {animeData.score ? animeData.score.toFixed(2) : 'N/A'}
+                </dd>
+                {animeData.scored_by && (
+                  <dd className="text-xs text-faint">{animeData.scored_by.toLocaleString()} users</dd>
+                )}
+              </div>
+              <div>
+                <dt className="text-xs font-semibold text-muted">Rank</dt>
+                <dd className="mt-0.5 text-2xl font-extrabold tabular-nums">
+                  {animeData.rank ? `#${animeData.rank}` : 'N/A'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold text-muted">Popularity</dt>
+                <dd className="mt-0.5 text-2xl font-extrabold tabular-nums">
+                  {animeData.popularity ? `#${animeData.popularity}` : 'N/A'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold text-muted">Members</dt>
+                <dd className="mt-0.5 text-2xl font-extrabold tabular-nums">
+                  {animeData.members ? animeData.members.toLocaleString() : 'N/A'}
+                </dd>
+              </div>
+            </dl>
           </div>
-        )}
-      </header>
+        </div>
 
-      <NetworkStatus isOnline={isOnline} />
-
-      <main className="p-8 container mx-auto">
-        <div className="flex flex-col lg:flex-row gap-8">
-          
-          <div className="lg:w-2/3 lg:order-2 order-1">
-            {/* Title and Genres */}
-            <div className="mb-6">
-              <h2 className="text-4xl font-extrabold text-red-500 mb-2">{animeData.title}</h2>
-              {animeData.title_japanese && <h3 className="text-xl text-gray-500 mb-4">{animeData.title_japanese}</h3>}
-              {animeData.genres?.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {animeData.genres.map((genre) => (
-                    <span key={genre.mal_id} className="bg-red-500 text-white text-sm px-4 py-1 rounded-full font-semibold hover:bg-red-600 transition-colors">{genre.name}</span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 lg:hidden">
-              <OptimizedImage src={mainImage} alt={animeData.title} className="rounded-lg shadow-2xl w-full max-w-sm mx-auto" />
-            </div>
+        <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-12">
+            {animeData.synopsis && (
+              <section>
+                <SectionTitle>Synopsis</SectionTitle>
+                <p className="max-w-prose leading-relaxed text-ink/90">{animeData.synopsis}</p>
+                {animeData.background && (
+                  <p className="mt-4 max-w-prose text-sm leading-relaxed text-muted">{animeData.background}</p>
+                )}
+              </section>
+            )}
 
             {trailerUrl && (
-              <div className="mt-8">
+              <section>
                 <SectionTitle>Trailer</SectionTitle>
-                <div className="relative w-full overflow-hidden rounded-lg shadow-2xl bg-gray-100" style={{ paddingTop: '56.25%' }}>
-                  <iframe className="absolute top-0 left-0 w-full h-full" src={trailerUrl} title="Anime Trailer" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-line bg-ink">
+                  <iframe
+                    src={trailerUrl}
+                    title={`${animeData.title} trailer`}
+                    className="absolute inset-0 h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
                 </div>
-              </div>
+              </section>
             )}
 
-            {animeData.synopsis && (
-              <div className="mt-8">
-                <SectionTitle>Synopsis</SectionTitle>
-                <div className="bg-white p-6 rounded-lg shadow-lg">
-                  <p className="text-gray-700 leading-relaxed text-lg">{animeData.synopsis}</p>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-8">
-              <SectionTitle>Cast</SectionTitle>
-              {charactersLoading ? (
-                <LoadingSpinner text="Loading characters..." />
-              ) : charactersError ? (
-                <ErrorMessage message={`Failed to load character data: ${charactersError.message}`} onRetry={retryCharacters} error={charactersError} />
-              ) : characters?.length > 0 ? (
-                <div className={`${isMobile ? 'grid grid-cols-2 gap-4' : 'space-y-4'}`}>
-                  {characters.slice(0, isMobile ? 6 : 8).map((character) => (
-                    <CharacterCard key={character.character.mal_id} character={character} isMobile={isMobile} />
-                  ))}
-                  {characters.length > (isMobile ? 6 : 8) && (
-                    <div className={`text-center ${isMobile ? 'col-span-2' : ''}`}>
-                      <p className="text-gray-500 text-sm">Showing {isMobile ? 6 : 8} of {characters.length} characters</p>
+            {animeData.relations?.length > 0 && (
+              <section>
+                <SectionTitle>Related Anime</SectionTitle>
+                <div className="space-y-5">
+                  {animeData.relations.map((group) => (
+                    <div key={group.relation}>
+                      <h4 className="mb-2 text-sm font-semibold text-muted">{group.relation}</h4>
+                      <div className="flex flex-wrap gap-3">
+                        {group.entry.map((entry) => {
+                          const card = (
+                            <>
+                              <Img
+                                src={entry.images?.jpg?.image_url}
+                                className="h-14 w-10 shrink-0 rounded-md border border-line object-cover"
+                              />
+                              <span className="min-w-0 text-left">
+                                <span className="block text-sm font-semibold leading-snug text-ink">
+                                  {entry.name}
+                                </span>
+                                <span className="block text-xs capitalize text-muted">
+                                  {entry.media_type || entry.type}
+                                </span>
+                              </span>
+                            </>
+                          );
+                          const className =
+                            'flex max-w-full items-center gap-3 rounded-lg border border-line bg-surface p-2 pr-4 transition-colors hover:border-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+                          return entry.type === 'anime' ? (
+                            <button
+                              key={`${entry.type}-${entry.mal_id}`}
+                              type="button"
+                              onClick={() => onSelectAnime(entry.mal_id)}
+                              className={className}
+                            >
+                              {card}
+                            </button>
+                          ) : (
+                            <a
+                              key={`${entry.type}-${entry.mal_id}`}
+                              href={entry.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={className}
+                            >
+                              {card}
+                            </a>
+                          );
+                        })}
+                      </div>
                     </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(animeData.theme?.openings?.length > 0 || animeData.theme?.endings?.length > 0) && (
+              <section>
+                <SectionTitle>Theme Songs</SectionTitle>
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                  {[['Openings', animeData.theme.openings], ['Endings', animeData.theme.endings]].map(
+                    ([label, songs]) =>
+                      songs?.length > 0 && (
+                        <div key={label}>
+                          <h4 className="mb-2 text-sm font-semibold text-muted">{label}</h4>
+                          <ol className="space-y-1.5 text-sm leading-relaxed text-ink/90">
+                            {songs.slice(0, 5).map((song) => (
+                              <li key={song}>{song}</li>
+                            ))}
+                          </ol>
+                          {songs.length > 5 && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-sm font-semibold text-accent hover:underline">
+                                Show {songs.length - 5} more
+                              </summary>
+                              <ol className="mt-1.5 space-y-1.5 text-sm leading-relaxed text-ink/90">
+                                {songs.slice(5).map((song) => (
+                                  <li key={song}>{song}</li>
+                                ))}
+                              </ol>
+                            </details>
+                          )}
+                        </div>
+                      ),
                   )}
                 </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <svg className="w-12 h-12 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                  <p>No character data available</p>
-                </div>
-              )}
-            </div>
+              </section>
+            )}
 
-            <div className="mt-8">
-              <SectionTitle>Staff</SectionTitle>
-              {staffLoading ? (
-                <LoadingSpinner text="Loading staff..." />
-              ) : staffError ? (
-                <ErrorMessage message={`Failed to load staff data: ${staffError.message}`} onRetry={retryStaff} error={staffError} />
-              ) : staff?.length > 0 ? (
-                <div className="space-y-4">
-                  {staff.slice(0, 8).map((staffMember) => (
-                    <StaffCard key={staffMember.person.mal_id} staffMember={staffMember} />
-                  ))}
-                  {staff.length > 8 && <div className="text-center"><p className="text-gray-500 text-sm">Showing 8 of {staff.length} staff members</p></div>}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <svg className="w-12 h-12 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                  <p>No staff data available</p>
-                </div>
-              )}
-            </div>
-
-            <EpisodesPreview animeId={animeId} animeImage={mainImage} />
-          </div>
-
-
-          {/* Sidebar */}
-          <div className="lg:w-1/3 lg:order-1 order-2 flex-shrink-0">
-            <div className="hidden lg:block mb-6">
-              <OptimizedImage src={mainImage} alt={animeData.title} className="rounded-lg shadow-2xl w-full" />
-            </div>
-            
-            <SidebarInfoSection title="Information">
-              <div className="text-gray-700 space-y-3">
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Rating:</span><span className="text-yellow-500 font-bold">{animeData.score ? `★ ${animeData.score}` : 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Episodes:</span><span>{animeData.episodes || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Status:</span><span className={`px-2 py-1 rounded text-xs text-white ${animeData.status === 'Finished Airing' ? 'bg-green-600' : animeData.status === 'Currently Airing' ? 'bg-blue-600' : 'bg-gray-600'}`}>{animeData.status}</span></div>
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Studio:</span><span>{animeData.studios?.[0]?.name || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Year:</span><span>{animeData.year || 'N/A'}</span></div>
-                <div className="flex justify-between"><span className="font-semibold text-gray-900">Type:</span><span>{animeData.type || 'N/A'}</span></div>
-              </div>
-            </SidebarInfoSection>
-
-            <SidebarInfoSection title="Statistics" loading={statisticsLoading} error={statisticsError} onRetry={retryStatistics}>
-              {statistics && (
-                <div className="text-gray-700 space-y-3">
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Members:</span><span>{statistics.members?.toLocaleString() || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Favorites:</span><span>{statistics.favorites?.toLocaleString() || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Watching:</span><span>{statistics.watching?.toLocaleString() || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Completed:</span><span>{statistics.completed?.toLocaleString() || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Rank:</span><span>#{animeData.rank || 'N/A'}</span></div>
-                </div>
-              )}
-            </SidebarInfoSection>
-
-            <SidebarInfoSection title="More Info" loading={moreInfoLoading} error={moreInfoError} onRetry={retryMoreInfo}>
-              {moreInfo?.moreinfo ? (
-                <div className="text-gray-700"><p className="text-sm leading-relaxed">{moreInfo.moreinfo}</p></div>
-              ) : (
-                <div className="text-gray-700 space-y-3">
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Source:</span><span>{animeData.source || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Duration:</span><span>{animeData.duration || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Rating:</span><span>{animeData.rating || 'N/A'}</span></div>
-                  <div className="flex justify-between"><span className="font-semibold text-gray-900">Aired:</span><span className="text-right text-sm">{animeData.aired?.string || 'N/A'}</span></div>
-                </div>
-              )}
-            </SidebarInfoSection>
-
-            <SidebarInfoSection title="Reviews" loading={reviewsLoading} error={reviewsError} onRetry={retryReviews}>
-              {reviews?.length > 0 ? (
-                <div className="text-gray-700">
-                  <p className="text-sm mb-3 text-red-500 font-semibold">Latest Review:</p>
-                  <div className="bg-gray-100 p-4 rounded-lg">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="font-semibold text-gray-900 text-sm">{reviews[0].user?.username || 'Anonymous'}</p>
-                      <div className="flex items-center">
-                        <svg className="w-4 h-4 text-yellow-500 mr-1" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8-2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588 1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-                        <span className="text-yellow-600 text-sm">{reviews[0].score || 'N/A'}/10</span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-gray-600 line-clamp-4 leading-relaxed">{reviews[0].review?.substring(0, 200)}...</p>
-                  </div>
-                  <p className="text-xs text-gray-400 mt-3 text-center">{reviews.length} total review{reviews.length > 1 ? 's' : ''}</p>
-                </div>
-              ) : (
-                !reviewsError && <div className="text-center py-4 text-gray-500"><p className="text-sm">No reviews available</p></div>
-              )}
-            </SidebarInfoSection>
-
-            <SidebarInfoSection title="Streaming" loading={streamingLoading} error={streamingError} onRetry={retryStreaming}>
-              {streaming?.length > 0 ? (
-                <div className="text-gray-700 space-y-3">
-                  {streaming.map((stream, index) => (
-                    <div key={index} className="flex items-center justify-between bg-gray-100 p-3 rounded-lg hover:bg-gray-200 transition-colors">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center"><svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg></div>
-                        <span className="text-sm font-semibold text-gray-800">{stream.name}</span>
-                      </div>
-                      <a href={stream.url} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:text-blue-600 text-sm underline">Watch</a>
-                    </div>
+            <section>
+              <SectionTitle>Cast</SectionTitle>
+              {charactersLoading ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-hidden="true">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="h-20 animate-pulse rounded-lg bg-line" />
                   ))}
                 </div>
-              ) : (
-                !streamingError && <div className="text-center py-4 text-gray-500"><p className="text-sm">No streaming info available</p></div>
-              )}
-            </SidebarInfoSection>
-
-            <SidebarInfoSection title="Gallery" loading={picturesLoading} error={picturesError} onRetry={retryPictures}>
-              {pictures?.length > 0 ? (
-                <div>
-                  <div className="grid grid-cols-2 gap-3 mb-4">
-                    {pictures.slice(0, 6).map((pic, index) => (
-                      <div key={index} className="overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow">
-                        <OptimizedImage
-                          src={pic.jpg?.image_url}
-                          alt={`Gallery image ${index + 1}`}
-                          className="w-full h-24 object-cover transition-transform hover:scale-105"
-                          placeholder={PLACEHOLDER_GALLERY}
-                        />
-                      </div>
+              ) : charactersError ? (
+                <ErrorMessage message={`Failed to load character data: ${charactersError.message}`} onRetry={retryCharacters} />
+              ) : characters?.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {characters.slice(0, 8).map((character) => (
+                      <CharacterCard key={character.character.mal_id} character={character} />
                     ))}
                   </div>
-                  {pictures.length > 6 && <p className="text-xs text-gray-400 text-center">Showing 6 of {pictures.length} images</p>}
+                  {characters.length > 8 && (
+                    <p className="mt-3 text-sm text-muted">
+                      Showing 8 of {characters.length.toLocaleString()} characters
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="py-6 text-sm text-muted">No character data available.</p>
+              )}
+            </section>
+
+            <section>
+              <SectionTitle>Staff</SectionTitle>
+              {staffLoading ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-hidden="true">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="h-20 animate-pulse rounded-lg bg-line" />
+                  ))}
+                </div>
+              ) : staffError ? (
+                <ErrorMessage message={`Failed to load staff data: ${staffError.message}`} onRetry={retryStaff} />
+              ) : staff?.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {staff.slice(0, 8).map((staffMember) => (
+                      <StaffCard key={staffMember.person.mal_id} staffMember={staffMember} />
+                    ))}
+                  </div>
+                  {staff.length > 8 && (
+                    <p className="mt-3 text-sm text-muted">
+                      Showing 8 of {staff.length.toLocaleString()} staff members
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="py-6 text-sm text-muted">No staff data available.</p>
+              )}
+            </section>
+          </div>
+
+          <aside className="space-y-5">
+            <Panel title="Information">
+              <dl>
+                <InfoRow label="Type">{animeData.type || 'N/A'}</InfoRow>
+                <InfoRow label="Episodes">{animeData.episodes || 'N/A'}</InfoRow>
+                <InfoRow label="Status">{animeData.status || 'N/A'}</InfoRow>
+                <InfoRow label="Aired">{animeData.aired?.string || 'N/A'}</InfoRow>
+                {animeData.broadcast?.string && (
+                  <InfoRow label="Broadcast">{animeData.broadcast.string}</InfoRow>
+                )}
+                <InfoRow label="Studio">{animeData.studios?.map((s) => s.name).join(', ') || 'N/A'}</InfoRow>
+                <InfoRow label="Source">{animeData.source || 'N/A'}</InfoRow>
+                <InfoRow label="Duration">{animeData.duration || 'N/A'}</InfoRow>
+                <InfoRow label="Rating">{animeData.rating || 'N/A'}</InfoRow>
+              </dl>
+            </Panel>
+
+            <Panel title="Statistics" loading={statisticsLoading} error={statisticsError} onRetry={retryStatistics}>
+              {statistics && (
+                <dl>
+                  <InfoRow label="Members">{animeData.members?.toLocaleString() || 'N/A'}</InfoRow>
+                  <InfoRow label="Favorites">{animeData.favorites?.toLocaleString() || 'N/A'}</InfoRow>
+                  <InfoRow label="Watching">{statistics.watching?.toLocaleString() || 'N/A'}</InfoRow>
+                  <InfoRow label="Completed">{statistics.completed?.toLocaleString() || 'N/A'}</InfoRow>
+                  <InfoRow label="Plan to watch">{statistics.plan_to_watch?.toLocaleString() || 'N/A'}</InfoRow>
+                </dl>
+              )}
+            </Panel>
+
+            {animeData.moreinfo && (
+              <Panel title="More Info">
+                <p className="text-sm leading-relaxed text-ink/90">{animeData.moreinfo}</p>
+              </Panel>
+            )}
+
+            <Panel title="Reviews" loading={reviewsLoading} error={reviewsError} onRetry={retryReviews}>
+              {reviews?.length > 0 ? (
+                <div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-sm font-semibold text-ink">{reviews[0].user?.username || 'Anonymous'}</p>
+                    <p className="text-sm font-semibold tabular-nums text-gold">
+                      {reviews[0].score || 'N/A'}/10
+                    </p>
+                  </div>
+                  <p className="mt-2 line-clamp-6 text-sm leading-relaxed text-muted">
+                    {reviews[0].review}
+                  </p>
+                  <p className="mt-3 text-xs text-faint">
+                    {reviews.length} review{reviews.length > 1 ? 's' : ''} on MyAnimeList
+                  </p>
                 </div>
               ) : (
-                !picturesError && <div className="text-center py-4 text-gray-500"><p className="text-sm">No pictures available</p></div>
+                <p className="text-sm text-muted">No reviews available.</p>
               )}
-            </SidebarInfoSection>
-          </div>
+            </Panel>
+
+            <Panel title="Gallery" loading={picturesLoading} error={picturesError} onRetry={retryPictures}>
+              {pictures?.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    {pictures.slice(0, 6).map((pic, index) => (
+                      <Img
+                        key={index}
+                        src={pic.jpg?.image_url}
+                        alt={`${animeData.title} gallery ${index + 1}`}
+                        className="aspect-[2/3] w-full rounded-md border border-line object-cover"
+                      />
+                    ))}
+                  </div>
+                  {pictures.length > 6 && (
+                    <p className="mt-3 text-xs text-faint">Showing 6 of {pictures.length} images</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-muted">No pictures available.</p>
+              )}
+            </Panel>
+          </aside>
         </div>
       </main>
     </div>
